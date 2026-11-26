@@ -13,7 +13,9 @@ import { authService } from '@/services/auth/authService';
 import { useToast } from '@/context/ToastContext';
 import type { MeeoProduct } from '@/data/meeoData';
 import { productService } from '@/services/product/productService';
+import { searchService } from '@/services/search/searchService';
 import { mapApiProductToMeeoProduct } from '@/services/product/productAdapter';
+import type { SearchSuggestionsData } from '@/types/search/search.types';
 import { AppRoute } from '@/routes';
 
 const NAV_LINKS = [
@@ -43,6 +45,8 @@ export const MeeoHeader: React.FC = () => {
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const [searchCatalog, setSearchCatalog] = useState<MeeoProduct[]>([]);
+  const [liveSuggestions, setLiveSuggestions] = useState<SearchSuggestionsData | null>(null);
+  const [isSearchingSuggestions, setIsSearchingSuggestions] = useState(false);
 
   const handleLogout = async () => {
     try {
@@ -74,16 +78,61 @@ export const MeeoHeader: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setLiveSuggestions(null);
+      setIsSearchingSuggestions(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearchingSuggestions(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await searchService.getSuggestions(trimmed);
+        if (!cancelled && res.success && res.data) {
+          setLiveSuggestions(res.data);
+        }
+      } catch {
+        // Fallback to local prefix match on error
+      } finally {
+        if (!cancelled) setIsSearchingSuggestions(false);
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
   const displayedCartCount = itemCount;
 
-  // Filter products for instant dropdown suggestions
-  const searchResults = searchQuery.trim()
-    ? searchCatalog.filter(
-        (p) =>
-          p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          p.category.toLowerCase().includes(searchQuery.toLowerCase())
-      )
-    : [];
+  // Filter products for 1-character queries using word-prefix match; >= 2 chars use live fuzzy backend suggestions
+  const trimmedSearch = searchQuery.trim();
+  const searchResults =
+    trimmedSearch.length >= 2 && liveSuggestions
+      ? liveSuggestions.products.map((raw) => {
+          const p = raw as any;
+          return {
+            id: p.slug || p.id,
+            name: p.name || p.title || 'Product',
+            category: 'Product',
+            price: 0,
+            image: p.thumbnail || p.thumbnailUrl || '/assets/meeo-icon.svg',
+          };
+        })
+      : trimmedSearch.length === 1
+      ? searchCatalog
+          .filter((p) =>
+            p.name
+              .toLowerCase()
+              .split(/\s+/)
+              .some((word) => word.startsWith(trimmedSearch.toLowerCase()))
+          )
+          .slice(0, 6)
+      : [];
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,42 +267,101 @@ export const MeeoHeader: React.FC = () => {
             {isSearchFocused && (
               <div className="absolute top-full mt-2 right-0 w-80 sm:w-96 bg-[#FAF8F5] rounded-2xl shadow-xl border border-[#E8E2DA] p-3 z-50 animate-urban-fadeInUp">
                 {searchQuery.trim() ? (
-                  searchResults.length > 0 ? (
-                    <div className="flex flex-col gap-1.5">
-                      <div className="text-[10px] uppercase font-bold text-[#786C64] tracking-wider px-2 py-1">
-                        Products ({searchResults.length})
-                      </div>
-                      {searchResults.map((product) => (
-                        <button
-                          key={product.id}
-                          type="button"
-                          onClick={() => handleSelectResult(product.id)}
-                          className="flex items-center gap-3 p-2 rounded-xl hover:bg-[#F3EFEA] transition-colors text-left w-full cursor-pointer group"
-                        >
-                          <div className="relative w-10 h-10 rounded-lg bg-[#F3EFEA] border border-[#E8E2DA] overflow-hidden shrink-0">
-                            <Image
-                              src={product.image}
-                              alt={product.name}
-                              fill
-                              sizes="40px"
-                              className="object-contain"
-                            />
+                  isSearchingSuggestions ? (
+                    <div className="py-6 text-center text-xs text-[#786C64]">
+                      Searching products, brands &amp; categories...
+                    </div>
+                  ) : searchResults.length > 0 || (liveSuggestions?.brands?.length ?? 0) > 0 || (liveSuggestions?.categories?.length ?? 0) > 0 ? (
+                    <div className="flex flex-col gap-2">
+                      {(liveSuggestions?.categories?.length ?? 0) > 0 && (
+                        <div className="px-2">
+                          <div className="text-[10px] uppercase font-bold text-[#786C64] tracking-wider mb-1">
+                            Categories
                           </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-xs font-bold text-[#2D2621] group-hover:text-[#8C5338] truncate transition-colors">
-                              {product.name}
-                            </div>
-                            <div className="text-[11px] text-[#786C64]">
-                              {product.category} • ₹{product.price.toLocaleString('en-IN')}
-                            </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {liveSuggestions!.categories.map((cat) => (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                onClick={() => {
+                                  setIsSearchFocused(false);
+                                  setSearchQuery('');
+                                  router.push(`/category?cat=${encodeURIComponent(cat.slug)}`);
+                                }}
+                                className="px-2.5 py-1 rounded-full bg-[#EFEAE4] hover:bg-[#8C5338] hover:text-white text-[11px] font-medium text-[#2D2621] transition-colors cursor-pointer"
+                              >
+                                {cat.name}
+                              </button>
+                            ))}
                           </div>
-                          <ArrowRight className="w-3.5 h-3.5 text-[#786C64] group-hover:translate-x-0.5 transition-transform" />
-                        </button>
-                      ))}
+                        </div>
+                      )}
+
+                      {(liveSuggestions?.brands?.length ?? 0) > 0 && (
+                        <div className="px-2">
+                          <div className="text-[10px] uppercase font-bold text-[#786C64] tracking-wider mb-1">
+                            Brands
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {liveSuggestions!.brands.map((brand) => (
+                              <button
+                                key={brand.id}
+                                type="button"
+                                onClick={() => {
+                                  setIsSearchFocused(false);
+                                  setSearchQuery('');
+                                  router.push(`/category?brand=${encodeURIComponent(brand.name)}`);
+                                }}
+                                className="px-2.5 py-1 rounded-full bg-[#EFEAE4] hover:bg-[#8C5338] hover:text-white text-[11px] font-medium text-[#2D2621] transition-colors cursor-pointer"
+                              >
+                                {brand.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {searchResults.length > 0 && (
+                        <div className="flex flex-col gap-1">
+                          <div className="text-[10px] uppercase font-bold text-[#786C64] tracking-wider px-2 py-1">
+                            Products ({searchResults.length})
+                          </div>
+                          {searchResults.map((product) => (
+                            <button
+                              key={product.id}
+                              type="button"
+                              onClick={() => handleSelectResult(product.id)}
+                              className="flex items-center gap-3 p-2 rounded-xl hover:bg-[#F3EFEA] transition-colors text-left w-full cursor-pointer group"
+                            >
+                              <div className="relative w-10 h-10 rounded-lg bg-[#F3EFEA] border border-[#E8E2DA] overflow-hidden shrink-0">
+                                <Image
+                                  src={product.image}
+                                  alt={product.name}
+                                  fill
+                                  sizes="40px"
+                                  className="object-contain"
+                                />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="text-xs font-bold text-[#2D2621] group-hover:text-[#8C5338] truncate transition-colors">
+                                  {product.name}
+                                </div>
+                                {product.price > 0 && (
+                                  <div className="text-[11px] text-[#786C64]">
+                                    {product.category} • ₹{product.price.toLocaleString('en-IN')}
+                                  </div>
+                                )}
+                              </div>
+                              <ArrowRight className="w-3.5 h-3.5 text-[#786C64] group-hover:translate-x-0.5 transition-transform" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
                       <button
                         type="button"
                         onClick={handleSearchSubmit}
-                        className="text-xs font-semibold text-[#8C5338] hover:underline pt-2 px-2 text-left cursor-pointer"
+                        className="text-xs font-semibold text-[#8C5338] hover:underline pt-2 px-2 text-left cursor-pointer border-t border-[#E8E2DA]"
                       >
                         View all results for &quot;{searchQuery}&quot; →
                       </button>

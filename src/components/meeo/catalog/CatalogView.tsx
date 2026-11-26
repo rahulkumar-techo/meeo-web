@@ -23,6 +23,7 @@ import { useWishlist } from '@/context/WishlistContext';
 import { useToast } from '@/context/ToastContext';
 import { useCategoriesQuery } from '@/hooks/catalog/useCatalog';
 import { productService } from '@/services/product/productService';
+import { searchService } from '@/services/search/searchService';
 import { mapApiProductToCatalogItem } from '@/services/product/productAdapter';
 import { useUserStore } from '@/store/user.store';
 import { AppRoute } from '@/routes';
@@ -65,16 +66,18 @@ export const CatalogView: React.FC = () => {
   );
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
-  // Sync category state when URL changes
+  // Sync category & search state when URL changes
   React.useEffect(() => {
     const cat = searchParams.get('cat') || searchParams.get('category');
-    if (cat) setSelectedCategory(cat.toLowerCase());
-    const deals = searchParams.get('deals') === 'true';
-    if (deals) setDealsOnly(true);
-    const q = searchParams.get('q');
-    if (q) setSearchQuery(q);
+    setSelectedCategory(cat ? cat.toLowerCase() : 'all');
+    setDealsOnly(searchParams.get('deals') === 'true');
+    setSearchQuery(searchParams.get('q') || '');
     const view = searchParams.get('view');
-    if (view === 'categories') setActiveView('categories');
+    setActiveView(view === 'categories' ? 'categories' : 'products');
+    const brand = searchParams.get('brand');
+    if (brand) {
+      setSelectedBrands([brand]);
+    }
   }, [searchParams]);
 
   // Brand toggle handler
@@ -126,7 +129,7 @@ export const CatalogView: React.FC = () => {
     ];
   }, [apiCategories]);
 
-  // Live Products from Backend API
+  // Live Products from Backend API (uses tokenized fuzzy /search when searchQuery is present)
   const [apiProducts, setApiProducts] = useState<CatalogItem[]>([]);
   const [isLoadingApi, setIsLoadingApi] = useState<boolean>(true);
 
@@ -135,13 +138,65 @@ export const CatalogView: React.FC = () => {
     async function fetchCatalogProducts() {
       try {
         setIsLoadingApi(true);
+        const trimmedQ = searchQuery.trim();
+        if (trimmedQ.length > 0) {
+          const res = await searchService.search({ q: trimmedQ, limit: 50 });
+          if (isMounted && res.success && res.data?.items) {
+            const mapped: CatalogItem[] = res.data.items.map((rawItem) => {
+              const item = rawItem as any;
+              const price = Number(item.startingPrice ?? item.salePrice ?? item.basePrice) || 0;
+              const originalPrice = Number(item.compareAtPrice ?? item.basePrice) || price;
+              const discount =
+                originalPrice > price && originalPrice > 0
+                  ? `${Math.round(((originalPrice - price) / originalPrice) * 100)}% OFF`
+                  : '';
+              const brandName = item.brand?.name || item.brandName || 'Meeo';
+              const categoryName = item.category?.name || item.categoryName || 'Collection';
+              const categorySlug =
+                item.category?.slug || categoryName.toLowerCase().replace(/\s+/g, '-');
+              const productName = item.name || item.title || 'Product';
+
+              return {
+                id: item.slug || item.id,
+                productId: item.id,
+                slug: item.slug,
+                defaultVariantId: '',
+                variants: [],
+                name: productName,
+                category: `${brandName} • ${categoryName}`,
+                categoryKey: categorySlug,
+                badge: item.isFeatured ? 'Bestseller' : 'New',
+                badgeVariant: item.isFeatured ? 'warm' : 'neutral',
+                price,
+                originalPrice,
+                discount,
+                rating: item.averageRating ?? item.rating ?? 4.5,
+                reviewCount: String(item.reviewCount ?? 0),
+                image: item.thumbnail || item.thumbnailUrl || '/assets/meeo-icon.svg',
+                inStock: item.inStock ?? true,
+                description: item.description || '',
+                colors: [],
+                sizes: [],
+                brand: brandName,
+                isDeal: originalPrice > price,
+                isNewArrival: Boolean(item.isFeatured),
+                gender: 'unisex',
+              };
+            });
+            setApiProducts(mapped);
+          } else if (isMounted) {
+            setApiProducts([]);
+          }
+          return;
+        }
+
         const res = await productService.getProducts({ limit: 50 });
-        if (isMounted && res.success && res.data && res.data.length > 0) {
+        if (isMounted && res.success && res.data) {
           const mapped = res.data.map(mapApiProductToCatalogItem);
           setApiProducts(mapped);
         }
       } catch {
-        // Log warning
+        // Keep previous state or empty on error
       } finally {
         if (isMounted) setIsLoadingApi(false);
       }
@@ -150,7 +205,7 @@ export const CatalogView: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [searchQuery]);
 
   // Use only live API products
   const catalogProducts = useMemo(() => {
@@ -211,32 +266,21 @@ export const CatalogView: React.FC = () => {
       // In stock filter
       if (inStockOnly && !product.inStock) return false;
 
-      // Search query filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesQuery =
-          product.name.toLowerCase().includes(q) ||
-          product.brand.toLowerCase().includes(q) ||
-          product.category.toLowerCase().includes(q) ||
-          (product.description && product.description.toLowerCase().includes(q));
-        if (!matchesQuery) return false;
-      }
-
       return true;
     }).sort((a, b) => {
       if (sortBy === 'price-asc') return a.price - b.price;
       if (sortBy === 'price-desc') return b.price - a.price;
       if (sortBy === 'rating') return b.rating - a.rating;
       if (sortBy === 'newest') return (b.isNewArrival ? 1 : 0) - (a.isNewArrival ? 1 : 0);
-      return 0; // 'featured' keeps default curated order
+      return 0; // 'featured' keeps default curated or fuzzy relevance order
     });
   }, [
+    catalogProducts,
     selectedCategory,
     selectedBrands,
     selectedPriceTier,
     dealsOnly,
     inStockOnly,
-    searchQuery,
     sortBy,
   ]);
 
@@ -844,7 +888,7 @@ export const CatalogView: React.FC = () => {
                     No matching products found
                   </h3>
                   <p className="text-xs text-[#786C64] max-w-sm mb-6">
-                    Try loosening your filters, removing search keywords, or resetting to browse our entire footwear and lifestyle collection.
+                    Try loosening your filters, removing search keywords, or resetting to browse our entire collection.
                   </p>
                   <button
                     type="button"

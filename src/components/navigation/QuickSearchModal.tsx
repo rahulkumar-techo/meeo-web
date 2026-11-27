@@ -114,39 +114,50 @@ export const QuickSearchModal: React.FC = () => {
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {filteredResults.map((product: any) => {
-                const img = product.thumbnailUrl || product.images?.[0]?.url || product.images?.[0] || '';
-                const title = product.title || product.name || '';
-                const price = product.salePrice || product.basePrice || product.price || 0;
-                const origPrice = product.basePrice || product.originalPrice;
+                const img =
+                  product.thumbnailUrl ||
+                  product.thumbnail ||
+                  product.images?.[0]?.url ||
+                  (typeof product.images?.[0] === 'string' && product.images[0]) ||
+                  '/assets/meeo-icon.svg';
+                const title = product.title || product.name || 'Product';
+                const firstVariantPrice = product.variants?.[0]?.price;
+                const price = Number(
+                  product.salePrice || product.basePrice || product.price || firstVariantPrice || 0
+                );
+                const origPrice = Number(product.basePrice || product.originalPrice || 0);
+                const targetSlugOrId = product.slug || product.id;
 
                 return (
                   <Link
                     key={product.id}
-                    href={`/product/${product.id}`}
+                    href={AppRoute.PRODUCT(targetSlugOrId)}
                     onClick={closeSearchModal}
-                    className="flex items-center gap-3 p-2.5 rounded-xl border border-[#e2e7ff] dark:border-[#28334d] hover:border-[#412ce7]/40 hover:bg-[#faf8ff] dark:hover:bg-[#182032] transition-all group"
+                    className="flex items-center gap-3 p-2.5 rounded-xl border border-[#E8E2DA] hover:border-[#8C5338]/40 hover:bg-[#FAF8F5] transition-all group"
                   >
                     <img
                       src={img}
                       alt={title}
-                      className="w-12 h-12 rounded-lg object-cover bg-[#f4f5f8] dark:bg-[#181d28] shrink-0"
+                      className="w-12 h-12 rounded-lg object-contain bg-[#F3EFEA] shrink-0 p-1"
                     />
                     <div className="min-w-0 flex-1">
-                      <h5 className="text-xs sm:text-sm font-bold text-[#131b2e] dark:text-white group-hover:text-[#412ce7] dark:group-hover:text-[#685aff] truncate">
+                      <h5 className="text-xs sm:text-sm font-bold text-[#2D2621] group-hover:text-[#8C5338] truncate">
                         {title}
                       </h5>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-xs font-extrabold text-[#131b2e] dark:text-white">
-                          ₹{Number(price).toLocaleString('en-IN')}
-                        </span>
-                        {origPrice && origPrice > price && (
-                          <span className="text-[10px] text-[#777588] dark:text-[#a6abbf] line-through">
-                            ₹{Number(origPrice).toLocaleString('en-IN')}
+                      {price > 0 && (
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-xs font-extrabold text-[#2D2621]">
+                            ₹{price.toLocaleString('en-IN')}
                           </span>
-                        )}
-                      </div>
+                          {origPrice > price && (
+                            <span className="text-[10px] text-[#786C64] line-through">
+                              ₹{origPrice.toLocaleString('en-IN')}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[#777588] group-hover:text-[#412ce7] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[#786C64] group-hover:text-[#8C5338] group-hover:translate-x-0.5 transition-all shrink-0" />
                   </Link>
                 );
               })}
@@ -155,7 +166,7 @@ export const QuickSearchModal: React.FC = () => {
             <button
               type="button"
               onClick={() => handleSelectQuery(localQuery)}
-              className="w-full py-3 mt-3 bg-[#412ce7] hover:bg-[#5b4dff] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all active:scale-98 shadow-xs cursor-pointer"
+              className="w-full py-3 mt-3 bg-[#8C5338] hover:bg-[#72422C] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all active:scale-98 shadow-xs cursor-pointer"
             >
               <span>View all search results for &ldquo;{localQuery}&rdquo;</span>
               <ArrowRight className="w-3.5 h-3.5" />

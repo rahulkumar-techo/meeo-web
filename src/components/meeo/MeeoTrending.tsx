@@ -46,7 +46,10 @@ export const MeeoTrending: React.FC = () => {
   }, []);
 
   const handleToggleWishlist = (productId: string, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     setWishlistSet((prev) => {
       const next = new Set(prev);
       if (next.has(productId)) {
@@ -61,6 +64,7 @@ export const MeeoTrending: React.FC = () => {
   };
 
   const handleAddToCart = async (product: MeeoProduct, e: React.MouseEvent) => {
+    e.preventDefault();
     e.stopPropagation();
     try {
       await addToCart(

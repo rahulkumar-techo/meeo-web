@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { cache } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ProductDetailsView } from '@/components/meeo/pdp/ProductDetailsView';
@@ -9,7 +9,8 @@ type Props = {
   params: Promise<{ id: string }>;
 };
 
-async function fetchProductData(id: string) {
+// Deduplicate product fetch between generateMetadata and ProductPage in the same request
+const fetchProductData = cache(async (id: string) => {
   try {
     const res = await productService.getProductById(id);
     if (res?.success && res?.data) {
@@ -20,7 +21,7 @@ async function fetchProductData(id: string) {
   }
 
   return null;
-}
+});
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;

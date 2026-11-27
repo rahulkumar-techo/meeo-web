@@ -4,6 +4,7 @@ import { MeeoBenefits } from '@/components/meeo/MeeoBenefits';
 import { MeeoCategories } from '@/components/meeo/MeeoCategories';
 import { MeeoTrending } from '@/components/meeo/MeeoTrending';
 import { MeeoPromoBanner } from '@/components/meeo/MeeoPromoBanner';
+import { MeeoAiSearchWidget } from '@/components/meeo/MeeoAiSearchWidget';
 
 export const metadata = {
   title: 'Meeo E-Commerce · Modern Lifestyle, Apparel & Curated Essentials',
@@ -28,6 +29,9 @@ export default function HomePage() {
 
       {/* Cinematic Promotional Sale Banner */}
       <MeeoPromoBanner />
+
+      {/* Floating Bottom-Right Meeo AI Search Widget */}
+      <MeeoAiSearchWidget />
     </div>
   );
 }

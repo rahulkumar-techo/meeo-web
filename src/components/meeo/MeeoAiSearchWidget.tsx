@@ -87,11 +87,11 @@ export const MeeoAiSearchWidget: React.FC = () => {
           .filter((m): m is Record<string, any> => Boolean(m && (m.slug || m.productId || m.id) && (m.name || m.title)))
           .slice(0, 4)
           .map((m) => ({
-            id: String(m.slug || m.productId || m.id),
+            id: String(m.slug || m.productId || m.id || m.source_id),
             name: String(m.name || m.title),
-            category: String(m.categoryName || m.category || m.brandName || 'Recommended'),
-            price: Number(m.price || m.startingPrice || 0),
-            image: String(m.thumbnail || m.thumbnailUrl || m.image || '/assets/meeo-icon.svg'),
+            category: String(m.categoryName || m.category || m.brand || m.brandName || 'Recommended'),
+            price: Number(m.min_price ?? m.price ?? m.startingPrice ?? 0),
+            image: String(m.image_url || m.thumbnail || m.thumbnailUrl || m.image || '/assets/meeo-icon.svg'),
           }));
 
         if (sourceProducts.length > 0) {
